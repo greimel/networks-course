@@ -665,6 +665,31 @@ function balance_sheet_palette()
 	palette_df.label .=> palette_df.color
 end
 
+# ╔═╡ 7c1e5a0d-3b8f-4e29-9d61-2f4a8c0b5e17
+begin
+	# CairoMakie can't draw a pattern among the colours of one barplot,
+	# so the hatched shortfall is its own layer, on top of the paid debts
+	function shortfall_layer(main_df, short_df; groupcols = [:side])
+		df = copy(short_df)
+		df.base = [
+			sum((row.val for row ∈ eachrow(main_df) if all(row[c] == r[c] for c ∈ groupcols)); init = 0.0)
+			for r ∈ eachrow(short_df)
+		]
+		df.top = df.base .+ df.val
+
+		data(df) * mapping(
+			:side => sorter("receivable", "payable") => "",
+			:top => "",
+			fillto = :base => ""
+		) * visual(BarPlot, color = Makie.Pattern("/"), strokewidth = 0.5, label = "shortfall")
+	end
+
+	# AlgebraOfGraphics hashes a layer's attributes for the legend;
+	# a LinePattern can't be hashed as an array, so compare it by identity
+	Base.hash(p::Makie.LinePattern, h::UInt) = hash(objectid(p), h)
+	Base.isequal(p::Makie.LinePattern, q::Makie.LinePattern) = p === q
+end
+
 # ╔═╡ f63aee78-1209-40dd-9c9d-2699194807d8
 function _balance_sheet_df_((; c, x, div, ill, rec, ν_paid, y_paid, shortfall))
 	receivable = DataFrame([
@@ -725,6 +750,9 @@ function _visualize_simple_balance_sheet_(bank, firm, (; x, y); show_illiquid=tr
 	@subset!(df, :val > 0)
 	@transform!(df, @subset(:val < 0.3), :lab = "")
 
+	short_df = @subset(df, :color == "shortfall")
+	@subset!(df, :color ≠ "shortfall")
+
 	df.color = categorical(df.color)
 	
 	ordered = @chain begin
@@ -746,6 +774,10 @@ function _visualize_simple_balance_sheet_(bank, firm, (; x, y); show_illiquid=tr
 		stack=:stack, color=:color => "",
 		bar_labels=:lab => verbatim
 	) * visual(BarPlot, flip_labels_at = 0, label_size=fontsize, strokewidth=0.5)
+
+	if nrow(short_df) > 0
+		plt = plt + shortfall_layer(df, short_df)
+	end
 
 	(; plt, bs_max)
 end
@@ -865,6 +897,9 @@ function visualize_balance_sheets!(figpos, bank_df, banks, firm; use_palettes=tr
 	
 	bs_max = maximum(bank_dfs.bs_max)
 
+	short_df = @subset(combined_bank_df, :color == "shortfall", :val > 0)
+	@subset!(combined_bank_df, :color ≠ "shortfall")
+
 	plt = @chain combined_bank_df begin
 		data(_) * mapping(
 			:side => sorter("receivable", "payable") => "",
@@ -872,6 +907,10 @@ function visualize_balance_sheets!(figpos, bank_df, banks, firm; use_palettes=tr
 			color = :color => "", stack = :color,
 			col = :bank
 		) * visual(BarPlot, strokewidth=0.5)
+	end
+
+	if nrow(short_df) > 0
+		plt = plt + shortfall_layer(combined_bank_df, short_df; groupcols = [:bank, :side]) * mapping(col = :bank)
 	end
 
 	color_scale = use_palettes ? scales(Color = (; palette = balance_sheet_palette())) : scales()
@@ -1162,7 +1201,7 @@ function visualize_bank_firm_network!(ax, IM, bank_df; r = 1.4, start = Makie.au
 		edge_attr_df
 		@transform!(
 			@subset(:src ≤ n_banks, :dst ≤ n_banks),
-			:linestyle = Makie.automatic
+			:linestyle = nothing
 		)
 		@transform!(
 			@subset(:dst > n_banks),
@@ -3627,6 +3666,7 @@ version = "4.1.0+0"
 # ╠═1b9c8f2b-8011-46f1-b46d-479031eb9ac3
 # ╠═3033ae5a-bada-4041-858d-a61c62bdc8b8
 # ╠═5104f0a5-a551-4f4c-8f89-2b8f834b3587
+# ╠═7c1e5a0d-3b8f-4e29-9d61-2f4a8c0b5e17
 # ╠═f63aee78-1209-40dd-9c9d-2699194807d8
 # ╠═6a2b3b9c-df52-41c3-908b-5dbf052ad107
 # ╠═ab1cf7ab-80fb-4423-a924-1d6e24e9c9bc
