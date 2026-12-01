@@ -166,7 +166,7 @@ md"""
 ## Model II: Firms
 
 * fixed initial size
-* dividend ``\delta = a - ε`` paid to bank (``ε`` is a shock)
+* dividend ``z = a - ε`` paid to bank (``ε`` is a shock)
 * fraction ``\tilde ℓ`` can be liquidated (recover ``\tilde ℓ ζ A``)
 * final pay-off ``(1-\tilde ℓ) A``
 
@@ -193,7 +193,7 @@ md"""
 
 # ╔═╡ 523e177c-f74d-4805-8a2b-9c27a4b0bc63
 md"""
-* size of shock $(@bind ε_cash Slider(0.0:0.05:1.0, show_value = true, default = 0.0))
+* size of shock $(@bind ε_div Slider(0.0:0.05:1.0, show_value = true, default = 0.0))
 * show illiquid firm value ``A`` $(@bind show_illiquid CheckBox(default = false))
 * recovery rate ``ζ`` $(@bind recovery_rate Slider(0:0.1:0.5, show_value = true, default = 0.0))
 """
@@ -297,7 +297,7 @@ Consider the model of systemic risk by _Acemoglu, Ozdaglar & Tahbaz-Salehi (2015
 
 # ╔═╡ f00d9e1a-b111-4b6a-95f5-b9736329befe
 md"""
-Each bank owns a project that pays $z_i = a - \varepsilon_i$ in the intermediate period. $\varepsilon_i > 0$ is a shock. Let $\tilde p$ be the minimal number of shocks, and $\tilde \varepsilon$  be the minimal shock size that can wipe out the whole system (that is, a simultaneous default of all banks) under the financial network $\tilde y$.
+Each bank owns a project that pays a dividend $z_i = a - \varepsilon_i$ in the intermediate period. $\varepsilon_i > 0$ is a shock. Let $\tilde p$ be the minimal number of shocks, and $\tilde \varepsilon$  be the minimal shock size that can wipe out the whole system (that is, a simultaneous default of all banks) under the financial network $\tilde y$.
 """
 
 # ╔═╡ f8eb242f-a974-48aa-9173-b0bc7ff697d5
@@ -459,7 +459,7 @@ end
 TwoColumns(
 	md"""
 * default on interbank market 
-* ``\implies`` lower interbank receivables for other banks
+* ``\implies`` lower interbank payments received by other banks
 * ``\implies`` reduces distance to default
 
 	""",
@@ -467,19 +467,19 @@ TwoColumns(
 | variable            | value                                                        |
 |:------------------- | :----------------------------------------------------------- |
 | ring vs complete ``γ`` | $(@bind γ2 Slider(0:0.01:1, default=0.5, show_value=true))|
-| shock ``ε``         | $(@bind ε Slider(0:0.1:2, default=0.0, show_value=true))     |
+| shock ``ε``         | $(@bind ε Slider(0:0.1:1.5, default=0.0, show_value=true))   |
 
 
 $(details("Change parameters ...", md"
 | variable            | value                                                        |
 |:------------------- | :----------------------------------------------------------- |
-| dividend ``a``      | $(@bind a Slider(0:0.01:1, default=0.7, show_value=true))    |
+| dividend ``a``      | $(@bind a Slider(0:0.01:2, default=1.5, show_value=true))    |
 | recovery rate ``ζ`` | $(@bind ζ Slider(0:0.01:1, default=0.3, show_value=true))    |
 | **external**        | |
-| cash ``c``          | $(@bind c Slider(0:0.1:2, default=1.2, show_value=true))     |
-| deposits ``ν``      | $(@bind ν Slider(0.0:0.1:2, default=1.8, show_value=true))   |
+| cash ``c``          | $(@bind c Slider(0:0.1:2, default=0.4, show_value=true))     |
+| deposits ``v``      | $(@bind v Slider(0.0:0.1:2, default=1.8, show_value=true))   |
 | **internal**        | |
-| interbank ``y``     | $(@bind y Slider(0:0.1:2, default=1.0, show_value=true))     |
+| interbank ``\bar y`` | $(@bind y Slider(0:0.1:2, default=1.0, show_value=true))     |
 
 "))
 """,
@@ -573,22 +573,22 @@ md"""
 """
 
 # ╔═╡ 7871b479-2aaf-42c1-ad84-42ac17cfc6e1
-function repay((; c, ν), (; x, y), firm, ε)
+function repay((; c, v), (; x, y), firm, ε)
 	
 	assets(ℓ) = x + c + cashflow₁(firm, ε, ℓ).cf
 
-	if ν + y ≤ assets(0.0)
-		out = (; ℓ=0, y_pc=1.0, ν_pc=1.0)
-	elseif assets(0.0) < ν + y ≤ assets(1.0)
-		ℓ = find_zero(ℓ_ -> ν + y - assets(ℓ_), (0.0, 1.0))
-		out = (; ℓ,   y_pc=1.0, ν_pc=1.0)
+	if v + y ≤ assets(0.0)
+		out = (; ℓ=0, y_pc=1.0, v_pc=1.0)
+	elseif assets(0.0) < v + y ≤ assets(1.0)
+		ℓ = find_zero(ℓ_ -> v + y - assets(ℓ_), (0.0, 1.0))
+		out = (; ℓ,   y_pc=1.0, v_pc=1.0)
 	else
 		ℓ = 1.0
 		ass = assets(ℓ)
-		if ν ≤ ass < ν + y
-			out = (; ℓ, y_pc = (ass - ν)/y, ν_pc = 1.0)
-		else # assets < ν
-			out = (; ℓ, y_pc = 0.0, ν_pc = ass/ν)
+		if v ≤ ass < v + y
+			out = (; ℓ, y_pc = (ass - v)/y, v_pc = 1.0)
+		else # assets < v
+			out = (; ℓ, y_pc = 0.0, v_pc = ass/v)
 		end
 	end		
 
@@ -678,7 +678,7 @@ begin
 		df.top = df.base .+ df.val
 
 		data(df) * mapping(
-			:side => sorter("receivable", "payable") => "",
+			:side => sorter("assets", "liabilities") => "",
 			:top => "",
 			fillto = :base => ""
 		) * visual(BarPlot, color = Makie.Pattern("/"), strokewidth = 0.5, label = "shortfall")
@@ -691,45 +691,44 @@ begin
 end
 
 # ╔═╡ f63aee78-1209-40dd-9c9d-2699194807d8
-function _balance_sheet_df_((; c, x, div, ill, rec, ν_paid, y_paid, shortfall))
-	receivable = DataFrame([
+function _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
+	assets = DataFrame([
 		(color = "external",   val=c,   lab=L"cash $c$"),
-		(color = "interbank",  val=x,   lab=L"IB deposit $x$"),
-		(color = "firm",       val=div, lab=L"dividend $δ$"),
+		(color = "interbank",  val=x,   lab=L"interbank lending $x$"),
+		(color = "firm",       val=div, lab=L"dividend $z$"),
 		(color = "firm",       val=ill, lab="illiquid"),
 		(color = "liquidated", val=rec, lab=L"recovered $ρ$"),
 	])
 
-	payable = DataFrame([
-		(color = "external",  val=ν_paid,    lab=L"deposits $ν$"),
-		(color = "interbank", val=y_paid,    lab=L"IB debt $y$"),
+	liabilities = DataFrame([
+		(color = "external",  val=v_paid,    lab=L"deposits $v$"),
+		(color = "interbank", val=y_paid,    lab=L"interbank borrowing $\bar{y}$"),
 		(color = "shortfall", val=shortfall, lab=""),
 	])
 
-	nt = (; receivable, payable)
+	nt = (; assets, liabilities)
 
 	vcat(nt..., source = :side => collect(string.(keys(nt))))
 end
 
 # ╔═╡ 6a2b3b9c-df52-41c3-908b-5dbf052ad107
-function balance_sheet_df_new(bank, firm, (; x, y); ε_cash=get(bank, :ε, 0.0))
-	c₀ = bank.c
-	c = max(c₀ - ε_cash, 0.0)
-	bank = (; c, bank.ν)
-	
-	(; y_pc, ν_pc, ℓ, rec, div) = 
-		repay(bank, (; x, y), firm, ε)
+function balance_sheet_df_new(bank, firm, (; x, y); ε_div=get(bank, :ε, 0.0))
+	bank = (; bank.c, bank.v)
+
+	# the shock hits the dividend z = a - ε
+	(; y_pc, v_pc, ℓ, rec, div) =
+		repay(bank, (; x, y), firm, ε_div)
 
 	(; a, A) = firm
-	(; ν, c) = bank
+	(; v, c) = bank
 	y_paid = y_pc * y
-	ν_paid = ν_pc * ν
-	shortfall = (1-ν_pc) * ν + (1-y_pc) * y
+	v_paid = v_pc * v
+	shortfall = (1-v_pc) * v + (1-y_pc) * y
 	ill = (1-ℓ) * A
 	
-	df = _balance_sheet_df_((; c, x, div, ill, rec, ν_paid, y_paid, shortfall))
+	df = _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
 
-	bs_max = max((A + a) + x + c₀, y + ν)
+	bs_max = max((A + a) + x + c, y + v)
 	
 	(; df, bs_max, ℓ, shortfall)
 end
@@ -769,7 +768,7 @@ function _visualize_simple_balance_sheet_(bank, firm, (; x, y); show_illiquid=tr
 	levels!(df.stack, ordered)
 	
 	plt = data(df) * mapping(
-		:side => sorter("receivable", "payable") => "", 
+		:side => sorter("assets", "liabilities") => "", 
 		:val => "",
 		stack=:stack, color=:color => "",
 		bar_labels=:lab => verbatim
@@ -804,26 +803,26 @@ end
 
 # ╔═╡ efbc1a42-ecc2-4907-a981-bd1d29ca0803
 balance_sheet = let
-	c = 0.7
-	ν = 1.2
+	c = 0.4
+	v = 1.2
 	x = 1.0
-	a = 0.7
+	a = 1.0 # ≥ the shock slider's maximum: the shock to the dividend z = a - ε can take all funds the old cash shock could
 	y = 1.0
 	A = 1.0
 	ζ = recovery_rate
-	shortfall = max(y + ν - (c - ε_cash + x + a), 0)
+	shortfall = max(y + v - (c + x + a - ε_div), 0)
 
 	figure = (; size = 0.8 .* (400, 350), fontsize=15, figure_padding=3)
 
 	firm = (; a, A, ζ)
-	visualize_simple_balance_sheet((; c, ν, ε=ε_cash), firm, (; x, y); figure, show_illiquid)
+	visualize_simple_balance_sheet((; c, v, ε=ε_div), firm, (; x, y); figure, show_illiquid)
 end	
 
 # ╔═╡ bafc7db1-ac1d-4314-be83-0b9f6c63b5fc
 TwoColumns(md"""
 ### Bank
 
-* external debt (deposits) ``ν``
+* external liabilities (deposits) ``v``
 * external assets (cash) ``c``
 * borrowing and lending on _**financial network**_ (see below)
 * investment in $(strike("loan to")) _**firm**_ (see below)
@@ -844,10 +843,10 @@ TwoColumns(
 	
 ### Banks' choice
 
-1. payables > receivables: repay all debt (**_solvent_**)
+1. funds available (cash, dividend, interbank payments received) ≥ liabilities: repay all debt (**_solvent_**)
 2. not enough? liquidate (part) of the firm ``ℓ > 0`` (**_insolvent_**)
 3. still not enough? (partially) default on interbank debt (**_bankrupt_**)
-4. still not enough? (partially) default on external liabilities ``ν`` (**_bankrupt_**)
+4. still not enough? (partially) default on deposits ``v`` (**_bankrupt_**)
 """),
 	balance_sheet, 65)
 
@@ -865,19 +864,19 @@ function visualize_simple_balance_sheet!(figpos, legpos, args...; legend=(;), kw
 end
 
 # ╔═╡ ab1cf7ab-80fb-4423-a924-1d6e24e9c9bc
-function balance_sheet_df((; ν, c), (; a, A, ζ), (; ℓ, y_pc, ν_pc, x, y, div, rec))
+function balance_sheet_df((; v, c), (; a, A, ζ), (; ℓ, y_pc, v_pc, x, y, div, rec))
 
 	y_paid = y
 	y = y / y_pc
-	ν_paid = ν_pc * ν
-	shortfall = (1-ν_pc) * ν + (1-y_pc) * y
+	v_paid = v_pc * v
+	shortfall = (1-v_pc) * v + (1-y_pc) * y
 	ill = (1-ℓ) * A
 	
-	df = _balance_sheet_df_((; c, x, div, ill, rec, ν_paid, y_paid, shortfall))
+	df = _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
 
 	@subset!(df, :lab ≠ "illiquid")
 	
-	bs_max = max(a + x + c, y + ν) * 1.05
+	bs_max = max(a + x + c, y + v) * 1.05
 
 	(; df, bs_max = isfinite(bs_max) ? bs_max : zero(bs_max))
 end
@@ -902,7 +901,7 @@ function visualize_balance_sheets!(figpos, bank_df, banks, firm; use_palettes=tr
 
 	plt = @chain combined_bank_df begin
 		data(_) * mapping(
-			:side => sorter("receivable", "payable") => "",
+			:side => sorter("assets", "liabilities") => "",
 			:val => "",
 			color = :color => "", stack = :color,
 			col = :bank
@@ -1091,13 +1090,15 @@ initial_analysis = let
 	n_banks = 6
 	n_firms = n_banks
 
-	ν = 2.3
-	c = 2.4
+	v = 2.3
+	c = 0.4
 
-	banks = [(; ν, c = max(c - (i==1)*_ε_, 0)) for i ∈ 1:n_banks]
+	banks = [(; v, c) for i ∈ 1:n_banks]
 
-	firm = (; ζ=0.0, a=0.0, A=0.5)
+	# the shock hits bank 1's dividend z = a - ε (a ≥ the slider's maximum, so it can wipe out the system)
+	firm = (; ζ=0.0, a=2.0, A=0.5)
 	εs = zeros(n_banks)
+	εs[1] = _ε_
 
 	ȳ = 1.2
 	promises = ComponentNetwork(n_components, n_banks ÷ n_components, ȳ; γ=_γ_)
@@ -1112,10 +1113,12 @@ transmission_analysis = let
 	n_components = 1
 	n_banks = 3
 	
-	banks = [(; ν, c = max(c - (i==1)*ε, 0)) for i ∈ 1:n_banks]
+	banks = [(; v, c) for i ∈ 1:n_banks]
 
 	firm = (; ζ, a, A)
+	# the shock hits bank 1's dividend z = a - ε
 	εs = zeros(n_banks)
+	εs[1] = ε
 
 	ȳ = y
 	IM = ComponentNetwork(n_components, n_banks ÷ n_components, ȳ; γ=γ2)
@@ -1311,7 +1314,7 @@ end; out_T1.fig
 
 # ╔═╡ 15f45669-516b-4f3f-9ec1-f9e2c1d2e71a
 @markdown("""
-Consider the interbank networks ``\\tilde y`` and ``\\hat y`` of $(out_T1.n) banks as depicted above. For all non-isolated banks the sum of interbank liabilities equal the sum of interbank claims (``y = $(out_T1.y)``).
+Consider the interbank networks ``\\tilde y`` and ``\\hat y`` of $(out_T1.n) banks as depicted above. For all non-isolated banks the sum of interbank liabilities equal the sum of interbank assets (``\\bar y = $(out_T1.y)``).
 """)
 
 # ╔═╡ d7111001-f632-4d0d-a2c7-7bbfd67bf87d
@@ -1404,7 +1407,7 @@ let
 	
 	n_banks = nv(IM)
 
-	ν = 3.0
+	v = 3.0
 	c = 0.0
 	ζ = 0.1
 	A = 3.5
@@ -1413,7 +1416,7 @@ let
 	
 	shares = I(n_banks)
 	
-	banks = [(; ν, c = c) for i ∈ 1:n_banks]
+	banks = [(; v, c = c) for i ∈ 1:n_banks]
 
 	firm = (; ζ, a, A)
 	εs = zeros(n_banks)
@@ -1437,7 +1440,7 @@ tool_fig = let
 	IM = IM_T2
 	n_banks = nv(IM)
 
-	ν = 3.0
+	v = 3.0
 	c = 0.0
 	ζ = 0.0
 	A = 0.0
@@ -1446,7 +1449,7 @@ tool_fig = let
 	
 	shares = I(n_banks)
 	
-	banks = [(; ν, c) for i ∈ 1:n_banks]
+	banks = [(; v, c) for i ∈ 1:n_banks]
 
 	firm = (; ζ, a, A)
 	εs = zeros(n_banks)
@@ -1523,32 +1526,6 @@ end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
 PLUTO_PROJECT_TOML_CONTENTS = """
-[compat]
-AlgebraOfGraphics = "~0.13.2"
-CairoMakie = "~0.15.15"
-CategoricalArrays = "~1.1.1"
-Chain = "~1.0.0"
-Colors = "~0.13.2"
-DataAPI = "~1.16.0"
-DataFrameMacros = "~0.4.1"
-DataFrames = "~1.8.2"
-GeometryBasics = "~0.5.13"
-GraphMakie = "~0.6.6"
-Graphs = "~1.15.0"
-HypertextLiteral = "~1.0.0"
-LaTeXStrings = "~1.4.1"
-Makie = "~0.24.15"
-MarkdownLiteral = "~0.1.5"
-NamedTupleTools = "~0.14.3"
-NetworkLayout = "~0.4.11"
-PlutoTeachingTools = "~0.4.7"
-PlutoTest = "~0.2.4"
-PlutoUI = "~0.7.83"
-Roots = "~3.0.9"
-SimpleWeightedGraphs = "~1.5.1"
-StatsBase = "~0.34.13"
-StructArrays = "~0.7.3"
-
 [deps]
 AlgebraOfGraphics = "cbdf2221-f076-402e-a563-3d30da359d67"
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
@@ -1577,6 +1554,32 @@ SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 StatsBase = "2913bbd2-ae8a-5f71-8c99-4fb6c76f3a91"
 StructArrays = "09ab397b-f2b6-538f-b94a-2f83cf4a842a"
+
+[compat]
+AlgebraOfGraphics = "~0.13.2"
+CairoMakie = "~0.15.15"
+CategoricalArrays = "~1.1.1"
+Chain = "~1.0.0"
+Colors = "~0.13.2"
+DataAPI = "~1.16.0"
+DataFrameMacros = "~0.4.1"
+DataFrames = "~1.8.2"
+GeometryBasics = "~0.5.13"
+GraphMakie = "~0.6.6"
+Graphs = "~1.15.0"
+HypertextLiteral = "~1.0.0"
+LaTeXStrings = "~1.4.1"
+Makie = "~0.24.15"
+MarkdownLiteral = "~0.1.5"
+NamedTupleTools = "~0.14.3"
+NetworkLayout = "~0.4.11"
+PlutoTeachingTools = "~0.4.7"
+PlutoTest = "~0.2.4"
+PlutoUI = "~0.7.83"
+Roots = "~3.0.9"
+SimpleWeightedGraphs = "~1.5.1"
+StatsBase = "~0.34.13"
+StructArrays = "~0.7.3"
 """
 
 # ╔═╡ 00000000-0000-0000-0000-000000000002
@@ -1585,7 +1588,7 @@ PLUTO_MANIFEST_TOML_CONTENTS = """
 
 julia_version = "1.11.9"
 manifest_format = "2.0"
-project_hash = "a6ba074d7105177ae13e6ec6be4b539ea13e5a91"
+project_hash = "126a0ee31ca8d79cf76991ac1a208a87a5255607"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
