@@ -118,7 +118,7 @@ using PlutoTest: @test
 
 # ╔═╡ 52052d98-0c41-45ec-95bf-d936b1c43e81
 md"""
-`systemic-risk.jl` | **Version 2.5** | *content updated: 25 Nov 2024, packages updated: 4 Oct 2026*
+`systemic-risk.jl` | **Version 2.6** | *content updated: 4 Dec 2026, packages updated: 4 Oct 2026*
 """
 
 # ╔═╡ ab239918-1cde-4d6b-ac7f-716aaba5f39b
@@ -592,7 +592,7 @@ function repay((; c, v), (; x, y), firm, ε)
 		end
 	end		
 
-	(; out..., assets = assets(out.ℓ), cashflow₁(firm, ε, out.ℓ)..., firm_pc = 1 - out.ℓ, x, y = y * out.y_pc)
+	(; out..., assets = assets(out.ℓ), cashflow₁(firm, ε, out.ℓ)..., firm_pc = 1 - out.ℓ, x, y = y * out.y_pc, y_promised = y)
 	
 end
 
@@ -668,12 +668,16 @@ end
 # ╔═╡ 7c1e5a0d-3b8f-4e29-9d61-2f4a8c0b5e17
 begin
 	# CairoMakie can't draw a pattern among the colours of one barplot,
-	# so the hatched shortfall is its own layer, on top of the paid debts
+	# so the hatched shortfalls are their own layer, on top of the paid debts:
+	# the external shortfall first, then the interbank one (deposits are only
+	# cut once nothing is paid on the interbank market, so each sits on its own debt)
 	function shortfall_layer(main_df, short_df; groupcols = [:side])
 		df = copy(short_df)
+		same(row, r) = all(row[c] == r[c] for c ∈ groupcols)
 		df.base = [
-			sum((row.val for row ∈ eachrow(main_df) if all(row[c] == r[c] for c ∈ groupcols)); init = 0.0)
-			for r ∈ eachrow(short_df)
+			sum((row.val for row ∈ eachrow(main_df) if same(row, r)); init = 0.0) +
+			sum((short_df.val[j] for j ∈ 1:k-1 if same(short_df[j, :], r)); init = 0.0)
+			for (k, r) ∈ enumerate(eachrow(short_df))
 		]
 		df.top = df.base .+ df.val
 
@@ -681,8 +685,22 @@ begin
 			:side => sorter("assets", "liabilities") => "",
 			:top => "",
 			fillto = :base => ""
-		) * visual(BarPlot, color = Makie.Pattern("/"), strokewidth = 0.5, label = "shortfall")
+		) * visual(BarPlot, color = Makie.Pattern("/"), strokewidth = 0.5)
 	end
+
+	# one legend for the colours and the hatched shortfall (its own layer, which
+	# AlgebraOfGraphics would give a legend group of its own)
+	function balance_sheet_legend!(figpos, entries; kwargs...)
+		palette = Dict(balance_sheet_palette())
+		elements = [PolyElement(color = palette[e], strokecolor = :black, strokewidth = 0.5) for e ∈ entries]
+		Legend(figpos, elements, entries; orientation = :horizontal, framevisible = false, kwargs...)
+	end
+
+	# the legend's entries: the colours on the sheets, then the shortfall if there is one
+	balance_sheet_entries(df, short_df) = [
+		filter(∈(unique(df.color)), ["external", "interbank", "firm", "liquidated"]);
+		nrow(short_df) > 0 ? ["shortfall"] : String[]
+	]
 
 	# AlgebraOfGraphics hashes a layer's attributes for the legend;
 	# a LinePattern can't be hashed as an array, so compare it by identity
@@ -691,7 +709,7 @@ begin
 end
 
 # ╔═╡ f63aee78-1209-40dd-9c9d-2699194807d8
-function _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
+function _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, v_short, y_short))
 	assets = DataFrame([
 		(color = "external",   val=c,   lab=L"cash $c$"),
 		(color = "interbank",  val=x,   lab=L"IB lending $x$"),
@@ -703,7 +721,8 @@ function _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
 	liabilities = DataFrame([
 		(color = "external",  val=v_paid,    lab=L"deposits $v$"),
 		(color = "interbank", val=y_paid,    lab=L"IB borrowing $\bar{y}$"),
-		(color = "shortfall", val=shortfall, lab=""),
+		(color = "shortfall", val=v_short,   lab=""), # external shortfall
+		(color = "shortfall", val=y_short,   lab=""), # interbank shortfall
 	])
 
 	nt = (; assets, liabilities)
@@ -723,10 +742,12 @@ function balance_sheet_df_new(bank, firm, (; x, y); ε_div=get(bank, :ε, 0.0))
 	(; v, c) = bank
 	y_paid = y_pc * y
 	v_paid = v_pc * v
-	shortfall = (1-v_pc) * v + (1-y_pc) * y
+	v_short = (1-v_pc) * v
+	y_short = (1-y_pc) * y
+	shortfall = v_short + y_short
 	ill = (1-ℓ) * A
-	
-	df = _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
+
+	df = _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, v_short, y_short))
 
 	bs_max = max((A + a) + x + c, y + v)
 	
@@ -778,23 +799,22 @@ function _visualize_simple_balance_sheet_(bank, firm, (; x, y); show_illiquid=tr
 		plt = plt + shortfall_layer(df, short_df)
 	end
 
-	(; plt, bs_max)
+	(; plt, bs_max, entries = balance_sheet_entries(df, short_df))
 end
 
 # ╔═╡ ebf41ae2-3985-439b-b193-eabfab701d16
 function visualize_simple_balance_sheet(args...; figure=(;), legend=(;), kwargs...)
-	(; plt, bs_max) = _visualize_simple_balance_sheet_(args...; kwargs...)
+	(; plt, bs_max, entries) = _visualize_simple_balance_sheet_(args...; kwargs...)
 
-	if isempty(legend)
-		legend = (; position = :top, titleposition=:left, framevisible=false, nbanks = 2) # two rows always: the axis keeps its place as entries come and go
-	end
-	
 	fg = draw(
 		plt, scales(Color = (; palette = balance_sheet_palette()));
 		axis = (limits = (nothing, nothing, 0, 1.05 * bs_max),),
 		figure,
-		legend,
+		legend = (; show = false),
 	)
+
+	# always in two rows, so that the axis keeps its place as entries come and go
+	balance_sheet_legend!(fg.figure[0, 1], entries; nbanks = 2, legend...)
 
 	rowgap!(fg.figure.layout, 1)
 
@@ -864,15 +884,18 @@ function visualize_simple_balance_sheet!(figpos, legpos, args...; legend=(;), kw
 end
 
 # ╔═╡ ab1cf7ab-80fb-4423-a924-1d6e24e9c9bc
-function balance_sheet_df((; v, c), (; a, A, ζ), (; ℓ, y_pc, v_pc, x, y, div, rec))
+function balance_sheet_df((; v, c), (; a, A, ζ), (; ℓ, y_pc, v_pc, x, y, y_promised, div, rec))
 
+	# repay gives the interbank debt paid (y) and promised: dividing the one paid
+	# by y_pc was 0/0 for a bank that pays nothing, and its shortfall went missing
 	y_paid = y
-	y = y / y_pc
+	y = y_promised
 	v_paid = v_pc * v
-	shortfall = (1-v_pc) * v + (1-y_pc) * y
+	v_short = (1-v_pc) * v
+	y_short = (1-y_pc) * y
 	ill = (1-ℓ) * A
-	
-	df = _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
+
+	df = _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, v_short, y_short))
 
 	@subset!(df, :lab ≠ "illiquid")
 	
@@ -916,7 +939,11 @@ function visualize_balance_sheets!(figpos, bank_df, banks, firm; use_palettes=tr
 	fg = draw!(figpos[2,1], plt, color_scale;
 		axis = (limits = (nothing, nothing, 0, 1.05 * bs_max),)
 	)
-	legend!(figpos[1,1], fg, orientation=:horizontal, titleposition=:left, framevisible=false)
+	if use_palettes
+		balance_sheet_legend!(figpos[1,1], balance_sheet_entries(combined_bank_df, short_df))
+	else
+		legend!(figpos[1,1], fg, orientation=:horizontal, titleposition=:left, framevisible=false)
+	end
 
 	nothing
 end
