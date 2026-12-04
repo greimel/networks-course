@@ -694,7 +694,7 @@ end
 function _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
 	assets = DataFrame([
 		(color = "external",   val=c,   lab=L"cash $c$"),
-		(color = "interbank",  val=x,   lab=L"interbank lending $x$"),
+		(color = "interbank",  val=x,   lab=L"IB lending $x$"),
 		(color = "firm",       val=div, lab=L"dividend $z$"),
 		(color = "firm",       val=ill, lab="illiquid"),
 		(color = "liquidated", val=rec, lab=L"recovered $ρ$"),
@@ -702,7 +702,7 @@ function _balance_sheet_df_((; c, x, div, ill, rec, v_paid, y_paid, shortfall))
 
 	liabilities = DataFrame([
 		(color = "external",  val=v_paid,    lab=L"deposits $v$"),
-		(color = "interbank", val=y_paid,    lab=L"interbank borrowing $\bar{y}$"),
+		(color = "interbank", val=y_paid,    lab=L"IB borrowing $\bar{y}$"),
 		(color = "shortfall", val=shortfall, lab=""),
 	])
 
@@ -786,7 +786,7 @@ function visualize_simple_balance_sheet(args...; figure=(;), legend=(;), kwargs.
 	(; plt, bs_max) = _visualize_simple_balance_sheet_(args...; kwargs...)
 
 	if isempty(legend)
-		legend = (; position = :top, titleposition=:left, framevisible=false)
+		legend = (; position = :top, titleposition=:left, framevisible=false, nbanks = 2) # two rows always: the axis keeps its place as entries come and go
 	end
 	
 	fg = draw(
